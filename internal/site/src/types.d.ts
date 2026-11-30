@@ -80,6 +80,8 @@ export interface SystemInfo {
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
+	/** fork patch: Shelly plug power (W) */
+	pw?: number
 	/** operating system */
 	os?: Os
 	/** connection type */

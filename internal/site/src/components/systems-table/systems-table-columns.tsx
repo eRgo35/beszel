@@ -13,6 +13,7 @@ import {
 	HardDriveIcon,
 	MemoryStickIcon,
 	PackageIcon,
+	PlugZapIcon,
 	ServerIcon,
 	TerminalSquareIcon,
 	WifiIcon,
@@ -259,6 +260,27 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				return (
 					<span className={cn("tabular-nums whitespace-nowrap", viewMode === "table" && "ps-0.5")}>
 						{decimalString(value, value >= 100 ? 1 : 2)} {unit}
+					</span>
+				)
+			},
+		},
+		// fork patch: Shelly plug power
+		{
+			accessorFn: ({ info }) => info.pw,
+			id: "power",
+			name: () => t`Power`,
+			size: 50,
+			hideSort: true,
+			Icon: PlugZapIcon,
+			header: sortableHeader,
+			cell(info) {
+				const val = info.getValue() as number
+				if (!val) {
+					return null
+				}
+				return (
+					<span className={cn("tabular-nums whitespace-nowrap", viewMode === "table" && "ps-0.5")}>
+						{decimalString(val, val >= 100 ? 0 : 1)} W
 					</span>
 				)
 			},

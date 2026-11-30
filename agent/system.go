@@ -276,6 +276,7 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 			a.shellyWatts = watts
 		}
 		systemStats.Power = utils.TwoDecimals(a.shellyWatts)
+		a.systemInfo.Power = systemStats.Power
 	}
 
 	// update system info
