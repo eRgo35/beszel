@@ -5,6 +5,11 @@
 # bastion and forge03 keep the upstream agent; the patch only adds data.
 set -euo pipefail
 
+if [ "$(id -u)" -eq 0 ]; then
+	echo "Run this as your user, not with sudo: it uses your ssh keys and calls sudo itself." >&2
+	exit 1
+fi
+
 tag=${1:?usage: beszel-power-update <upstream tag, e.g. v0.21.2>}
 version=${tag#v}
 repo=eRgo35/beszel
