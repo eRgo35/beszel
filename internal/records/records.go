@@ -297,6 +297,8 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	fanCount := uint64(0)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// fork patch: power average skips records without a reading
+	powerSum, powerCount := 0.0, 0
 
 	// Accumulate totals
 	for i := range records {
@@ -304,6 +306,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		for id, signal := range stats.WiFi {
 			wifiSums[id] += int(signal)
 			wifiCounts[id]++
+		}
+		if stats.Power > 0 {
+			powerSum += stats.Power
+			powerCount++
 		}
 
 		sum.Cpu += stats.Cpu
@@ -638,6 +644,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		for id, total := range wifiSums {
 			sum.WiFi[id] = int8(math.Round(float64(total) / float64(wifiCounts[id])))
 		}
+	}
+	if powerCount > 0 {
+		sum.Power = twoDecimals(powerSum / float64(powerCount))
 	}
 
 	return sum

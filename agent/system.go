@@ -266,6 +266,18 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	}
 	systemStats.WiFi = wifi.Signals(a.systemInfo.WiFi)
 
+	// fork patch: Shelly plug power, refreshed on the default interval only
+	if a.shellyPlug != nil {
+		if cacheTimeMs == defaultDataCacheTimeMs {
+			watts, err := a.shellyPlug.Watts()
+			if err != nil {
+				slog.Warn("Shelly plug", "err", err)
+			}
+			a.shellyWatts = watts
+		}
+		systemStats.Power = utils.TwoDecimals(a.shellyWatts)
+	}
+
 	// update system info
 	a.systemInfo.Cpu = systemStats.Cpu
 	a.systemInfo.LoadAvg = systemStats.LoadAvg

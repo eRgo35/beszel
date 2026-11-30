@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, PlugZapIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
 import { $alerts } from "@/lib/stores"
@@ -122,6 +122,16 @@ export const alertInfo: Record<string, AlertInfo> = {
     start: 10,
     step: 0.1,
     desc: () => t`Triggers when 15 minute load average exceeds a threshold`,
+  },
+  // fork patch: Shelly plug power
+  Power: {
+    name: () => t`Power`,
+    unit: " W",
+    icon: PlugZapIcon,
+    desc: () => t`Triggers when power draw at the wall plug exceeds a threshold`,
+    min: 1,
+    max: 2000,
+    start: 200,
   },
   Battery: {
     name: () => t`Battery`,

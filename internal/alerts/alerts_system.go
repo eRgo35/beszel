@@ -106,6 +106,12 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			unit = ""
 		case "GPU":
 			val = data.Info.GpuPct
+		case alertNamePower: // fork patch
+			if data.Stats.Power <= 0 {
+				continue
+			}
+			val = data.Stats.Power
+			unit = " W"
 		case "Battery":
 			if !hasRepresentativeBattery(data.Stats.Battery, data.Stats.Batteries) {
 				continue
@@ -299,6 +305,11 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 					continue
 				}
 				alert.val += float64(stats.Battery[0])
+			case alertNamePower: // fork patch
+				if stats.Power <= 0 {
+					continue
+				}
+				alert.val += stats.Power
 			default:
 				value, ok := cpuStateAlertValue(alert.name, stats.CpuBreakdown)
 				if !ok {
