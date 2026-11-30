@@ -31,6 +31,8 @@ sed -i 's#^Image=.*#Image=$image#' ~/.config/containers/systemd/beszel/beszel.co
 systemctl --user daemon-reload
 systemctl --user start beszel
 systemctl --user is-active beszel
+# start.c2yz.com: mark this build as the pinned one
+sed -i 's/"pinned": "power-v[^"]*"/"pinned": "power-$tag"/' ~/glance/assets/releases.json
 EOF
 
 install_agent() { # host ('' = local)
