@@ -26,7 +26,7 @@ agent=$work/beszel-agent_linux_amd64
 chmod 0755 "$agent"
 
 echo "==> Hub on apex -> $image (database copy: ~containers/beszel/data.bak-$stamp)"
-ssh apex.c2yz.com "sudo -n -u containers bash -s" <<EOF
+ssh apex.c2yz.com "cd / && sudo -n -u containers bash -s" <<EOF
 set -euo pipefail
 export XDG_RUNTIME_DIR=/run/user/\$(id -u)
 podman pull -q $image
