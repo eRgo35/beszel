@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Deploy a power-sync build: hub on apex first, then the patched agent on
+# apex, media01 and forge01. Run it on forge01 (needs gh, ssh, sudo passwords).
+#   beszel-power-update v0.21.2
+# bastion and forge03 keep the upstream agent; the patch only adds data.
+set -euo pipefail
+
+tag=${1:?usage: beszel-power-update <upstream tag, e.g. v0.21.2>}
+version=${tag#v}
+repo=eRgo35/beszel
+image=ghcr.io/ergo35/beszel:${version}-power
+stamp=$(date +%Y%m%d-%H%M)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "==> Downloading power-$tag"
+gh release download "power-$tag" -R "$repo" -D "$work" -p beszel-agent_linux_amd64 -p SHA256SUMS
+(cd "$work" && sha256sum -c --ignore-missing SHA256SUMS)
+agent=$work/beszel-agent_linux_amd64
+chmod 0755 "$agent"
+
+echo "==> Hub on apex -> $image (database copy: ~containers/beszel/data.bak-$stamp)"
+ssh apex.c2yz.com "sudo -n -u containers bash -s" <<EOF
+set -euo pipefail
+export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+podman pull -q $image
+systemctl --user stop beszel
+cp -a ~/beszel/data ~/beszel/data.bak-$stamp
+sed -i 's#^Image=.*#Image=$image#' ~/.config/containers/systemd/beszel/beszel.container
+systemctl --user daemon-reload
+systemctl --user start beszel
+systemctl --user is-active beszel
+EOF
+
+install_agent() { # host ('' = local)
+	local host=$1
+	if [ -z "$host" ]; then
+		sudo install -m 0755 /usr/local/bin/beszel-agent "/usr/local/bin/beszel-agent.prev-$stamp"
+		sudo install -m 0755 "$agent" /usr/local/bin/beszel-agent
+		sudo systemctl restart beszel-agent
+		systemctl is-active beszel-agent
+	else
+		scp -q "$agent" "$host:/tmp/beszel-agent.new"
+		ssh -t "$host" "sudo install -m 0755 /usr/local/bin/beszel-agent /usr/local/bin/beszel-agent.prev-$stamp \
+			&& sudo install -m 0755 /tmp/beszel-agent.new /usr/local/bin/beszel-agent && rm /tmp/beszel-agent.new \
+			&& sudo systemctl restart beszel-agent && systemctl is-active beszel-agent"
+	fi
+}
+
+for host in apex.c2yz.com home.c2yz.com ""; do
+	echo "==> Agent on ${host:-forge01 (local)}"
+	install_agent "$host"
+done
+
+echo "==> Done. Check https://monitor.c2yz.com (old agents kept as /usr/local/bin/beszel-agent.prev-$stamp)"

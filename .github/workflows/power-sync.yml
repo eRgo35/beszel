@@ -1,0 +1,151 @@
+# Rebuilds the `power` patch on top of each new upstream Beszel release.
+# Success: GitHub release power-<tag> (agent binary) + ghcr.io/ergo35/beszel:<version>-power.
+# Failure: opens an issue labelled power-sync. Nothing is ever deployed from here.
+name: power-sync
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the release already exists
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+  issues: write
+
+concurrency: power-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/ergo35/beszel
+    steps:
+      - name: Find latest upstream release
+        id: up
+        run: |
+          tag=$(gh api repos/henrygd/beszel/releases/latest --jq .tag_name)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.force }}" != "true" ] && gh release view "power-$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "power-$tag already built"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout patch branch
+        if: steps.up.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: power
+          fetch-depth: 0
+
+      - name: Apply patch onto ${{ steps.up.outputs.tag }}
+        if: steps.up.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.up.outputs.tag }}
+        run: |
+          git config user.name power-sync
+          git config user.email power-sync@users.noreply.github.com
+          git remote add upstream https://github.com/henrygd/beszel.git
+          git fetch -q upstream --tags
+          base=$(git describe --tags --abbrev=0 --match 'v*' HEAD)
+          echo "patch base: $base -> $TAG"
+          git log --oneline "$base..HEAD"
+          if ! git rebase --onto "$TAG" "$base" HEAD; then
+            echo "::error::patch does not apply on $TAG; conflicting files:"
+            git diff --name-only --diff-filter=U
+            git rebase --abort
+            exit 1
+          fi
+          git format-patch -o /tmp/patch "$TAG..HEAD"
+
+      - name: Set up bun
+        if: steps.up.outputs.skip != 'true'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Set up Go
+        if: steps.up.outputs.skip != 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build site
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          bun install --no-save --cwd ./internal/site
+          bun run --cwd ./internal/site build
+
+      - name: Test
+        if: steps.up.outputs.skip != 'true'
+        run: go test -tags='testing no_ui' ./...
+
+      - name: Build agent (linux/amd64)
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          mkdir -p /tmp/out
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-w -s" -o /tmp/out/beszel-agent_linux_amd64 ./internal/cmd/agent
+          cp /tmp/patch/*.patch /tmp/out/
+          (cd /tmp/out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Log in to ghcr.io
+        if: steps.up.outputs.skip != 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push hub image
+        if: steps.up.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.up.outputs.version }}
+        run: |
+          docker build -f internal/dockerfile_hub \
+            --label org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY} \
+            -t "$IMAGE:$VERSION-power" .
+          docker push "$IMAGE:$VERSION-power"
+          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION-power" | tee /tmp/out/IMAGE_DIGEST
+
+      - name: Publish release
+        if: steps.up.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.up.outputs.tag }}
+          VERSION: ${{ steps.up.outputs.version }}
+        run: |
+          gh release delete "power-$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          {
+            echo "Upstream [$TAG](https://github.com/henrygd/beszel/releases/tag/$TAG) + power patch."
+            echo
+            echo "- Hub image: \`$(cat /tmp/out/IMAGE_DIGEST)\` (tag \`$IMAGE:$VERSION-power\`)"
+            echo "- Agent: \`beszel-agent_linux_amd64\` (see SHA256SUMS)"
+            echo
+            echo "Deploy by hand from forge01: \`beszel-power-update $TAG\`"
+          } > /tmp/notes.md
+          gh release create "power-$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "power-$TAG" --notes-file /tmp/notes.md \
+            /tmp/out/beszel-agent_linux_amd64 /tmp/out/SHA256SUMS /tmp/out/*.patch
+          # a successful build resolves earlier failure issues
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --label power-sync --state open --json number --jq '.[].number'); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: power-$TAG built in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          done
+
+      - name: Report failure
+        if: failure()
+        env:
+          TAG: ${{ steps.up.outputs.tag }}
+        run: |
+          run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          title="power-sync failed for $TAG"
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --label power-sync --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" -R "$GITHUB_REPOSITORY" --body "Failed again: $run"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --label power-sync --title "$title" \
+              --body "The power patch could not be rebuilt on upstream $TAG. Nothing was published; the deployed version is unchanged. Log: $run"
+          fi
